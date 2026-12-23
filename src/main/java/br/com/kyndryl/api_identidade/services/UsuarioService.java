@@ -14,6 +14,11 @@ import org.springframework.security.core.context.SecurityContextHolderThreadLoca
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import br.com.kyndryl.api_identidade.dtos.UsuarioUpdateRequest;
+import org.springframework.security.access.AccessDeniedException;
+import br.com.kyndryl.api_identidade.exceptions.RecursoNaoEncontradoException;
+import br.com.kyndryl.api_identidade.exceptions.RegraNegocioException;
+import br.com.kyndryl.api_identidade.exceptions.ConflitoException;
 
 import java.util.List;
 import java.util.Locale;
@@ -34,10 +39,10 @@ public class UsuarioService {
     @PreAuthorize("hasAnyRole('ADMINISTRADOR','MASTER')")
     public UsuarioResponse cadastrar(UsuarioRequest request) {
 
-        if (usuarioRepository.existsByLogin(request.login())){
+        if (usuarioRepository.existsByLogin(request.login())) {
 
-            throw new IllegalArgumentException(
-              "Login já cadastrado."
+            throw new ConflitoException(
+                    "Já existe um usuário com este login."
             );
         }
 
@@ -101,9 +106,10 @@ public class UsuarioService {
     private Usuario buscarEntidade(UUID id){
 
         return usuarioRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException(
-                   "Usuario não encontrado: " + id
-                ));
+                .orElseThrow(() ->
+                        new RecursoNaoEncontradoException(
+                                "Usuário não encontrado."
+                        ));
     }
 
     //verificar se o usuário possui perfil Master
@@ -157,6 +163,145 @@ public class UsuarioService {
     }
 
 
+    @Transactional
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MASTER')")
+    public UsuarioResponse atualizar(
+            UUID id,
+            UsuarioUpdateRequest request) {
 
+        Usuario usuario = buscarEntidade(id);
+
+        if (possuiPerfilMaster(usuario)
+                && !usuarioAutenticadoEhMaster()) {
+
+            throw new AccessDeniedException(
+                    "Somente o MASTER pode atualizar outro MASTER."
+            );
+        }
+
+        usuario.setNome(request.nome());
+        usuario.setMatricula(request.matricula());
+        usuario.setEmail(request.email());
+
+        Usuario usuarioAtualizado =
+                usuarioRepository.save(usuario);
+
+        return converterResponse(usuarioAtualizado);
+    }
+
+    private boolean usuarioAutenticadoEhMaster() {
+
+        var authentication =
+                SecurityContextHolder.getContext()
+                        .getAuthentication();
+
+        return authentication != null
+                && authentication.getAuthorities()
+                .stream()
+                .anyMatch(authority ->
+                        authority.getAuthority()
+                                .equals("ROLE_MASTER"));
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('MASTER')")
+    public UsuarioResponse ativar(UUID id) {
+
+        Usuario usuario = buscarEntidade(id);
+
+        usuario.setAtivo(true);
+
+        return converterResponse(
+                usuarioRepository.save(usuario)
+        );
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('MASTER')")
+    public UsuarioResponse desativar(UUID id) {
+
+        Usuario usuario = buscarEntidade(id);
+
+        if (possuiPerfilMaster(usuario)) {
+
+            throw new RegraNegocioException(
+                    "Não é permitido desativar um usuário MASTER."
+            );
+        }
+
+        usuario.setAtivo(false);
+
+        return converterResponse(
+                usuarioRepository.save(usuario)
+        );
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('MASTER')")
+    public UsuarioResponse atribuirPerfil(
+            UUID usuarioId,
+            TipoPerfil tipoPerfil) {
+
+        Usuario usuario = buscarEntidade(usuarioId);
+
+        Perfil perfil =
+                perfilService.buscarPorNome(tipoPerfil);
+
+        boolean possuiPerfil = usuario.getPerfis()
+                .stream()
+                .anyMatch(p -> p.getNome() == tipoPerfil);
+
+        if (!possuiPerfil) {
+
+            usuario.getPerfis().add(perfil);
+        }
+
+        return converterResponse(
+                usuarioRepository.save(usuario)
+        );
+    }
+
+    @Transactional
+    @PreAuthorize("hasRole('MASTER')")
+    public UsuarioResponse removerPerfil(
+            UUID usuarioId,
+            TipoPerfil tipoPerfil) {
+
+        Usuario usuario = buscarEntidade(usuarioId);
+
+        boolean possuiPerfil = usuario.getPerfis()
+                .stream()
+                .anyMatch(perfil ->
+                        perfil.getNome() == tipoPerfil);
+
+        if (!possuiPerfil) {
+
+            throw new RegraNegocioException(
+                    "O usuário não possui o perfil informado."
+            );
+        }
+
+        if (tipoPerfil == TipoPerfil.MASTER) {
+
+            throw new RegraNegocioException(
+                    "Não é permitido remover o perfil MASTER."
+            );
+        }
+
+        if (usuario.getPerfis().size() <= 1) {
+
+            throw new RegraNegocioException(
+                    "O usuário deve possuir pelo menos um perfil."
+            );
+        }
+
+        usuario.getPerfis().removeIf(
+                perfil -> perfil.getNome() == tipoPerfil
+        );
+
+        return converterResponse(
+                usuarioRepository.save(usuario)
+        );
+    }
 
 }

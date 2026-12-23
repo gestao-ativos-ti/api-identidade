@@ -16,6 +16,9 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.List;
+import com.nimbusds.jose.jwk.RSAKey;
+import org.springframework.beans.factory.annotation.Value;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -23,6 +26,13 @@ public class AuthService {
 
     private final AuthenticationManager authenticationManager;
     private final JwtEncoder jwtEncoder;
+    private final RSAKey jwkPublica;
+
+    @Value("${app.jwt.issuer}")
+    private String issuer;
+
+    @Value("${app.jwt.expiration-seconds}")
+    private long expirationSeconds;
 
     public LoginResponse autenticar(LoginRequest request) {
 
@@ -37,7 +47,7 @@ public class AuthService {
         //Definir o horário e a validade do token
         Instant agora = Instant.now();
 
-        long expiresIn = 3600L;
+        long expiresIn = expirationSeconds;
 
         //Recuperar os perfis e permissões do usuário
         List<String> authorities = authentication
@@ -48,16 +58,19 @@ public class AuthService {
 
         //Definir as informações do token jwt
         JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer("api-identidade")
+                .id(UUID.randomUUID().toString())
+                .issuer(issuer)
                 .subject(authentication.getName())
                 .issuedAt(agora)
                 .expiresAt(agora.plusSeconds(expiresIn))
                 .claim("authorities", authorities)
                 .build();
 
-        //Definir o algoritmo de assinatura
+        // Definir o cabeçalho do token JWT
         JwsHeader header = JwsHeader
                 .with(SignatureAlgorithm.RS256)
+                .type("JWT")
+                .keyId(jwkPublica.getKeyID())
                 .build();
 
         //Gerar o token JWT

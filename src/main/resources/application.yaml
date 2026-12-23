@@ -26,3 +26,9 @@ spring:
 server:
   port: 8081
 
+app:
+  jwt:
+    issuer: api-identidade
+    expiration-seconds: 900
+    private-key: "${JWT_PRIVATE_KEY:file:${user.home}/.gestao-ativos-ti/keys/private.pem}"
+    public-key: "${JWT_PUBLIC_KEY:file:${user.home}/.gestao-ativos-ti/keys/public.pem}"

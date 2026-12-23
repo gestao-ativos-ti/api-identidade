@@ -1,69 +1,117 @@
-
 package br.com.kyndryl.api_identidade.configurations;
 
-import com.nimbusds.jose.jwk.JWKSet;
-import com.nimbusds.jose.jwk.RSAKey;
-import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.oauth2.jwt.*;
+import org.springframework.core.io.Resource;
+import org.springframework.security.converter.RsaKeyConverters;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.NoSuchAlgorithmException;
+import java.io.IOException;
+import java.io.InputStream;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.KeyUse;
+import com.nimbusds.jose.jwk.RSAKey;
+import br.com.kyndryl.api_identidade.security.TokenRevogadoValidator;
+
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 
 @Configuration
 public class JwtConfiguration {
 
-    // Gerar o par de chaves RSA
+    @Value("${app.jwt.private-key}")
+    private Resource privateKeyResource;
+
+    @Value("${app.jwt.public-key}")
+    private Resource publicKeyResource;
+
+    @Value("${app.jwt.issuer}")
+    private String issuer;
+
+    // Carregar a chave privada
     @Bean
-    public KeyPair keyPair() throws NoSuchAlgorithmException {
+    public RSAPrivateKey rsaPrivateKey() throws IOException {
 
-        KeyPairGenerator generator =
-                KeyPairGenerator.getInstance("RSA");
+        try (InputStream inputStream =
+                     privateKeyResource.getInputStream()) {
 
-        generator.initialize(2048);
-
-        return generator.generateKeyPair();
+            return RsaKeyConverters.pkcs8()
+                    .convert(inputStream);
+        }
     }
 
-    // Gerar e assinar o token JWT
+    // Carregar a chave pública
     @Bean
-    public JwtEncoder jwtEncoder(KeyPair keyPair) {
+    public RSAPublicKey rsaPublicKey() throws IOException {
 
-        RSAKey rsaKey = new RSAKey.Builder(
-                (RSAPublicKey) keyPair.getPublic()
-        )
-                .privateKey(
-                        (RSAPrivateKey) keyPair.getPrivate()
+        try (InputStream inputStream =
+                     publicKeyResource.getInputStream()) {
+
+            return RsaKeyConverters.x509()
+                    .convert(inputStream);
+        }
+    }
+
+    // Configurar a geração dos tokens JWT
+    @Bean
+    public JwtEncoder jwtEncoder(
+            RSAPublicKey publicKey,
+            RSAPrivateKey privateKey,
+            RSAKey jwkPublica) {
+
+        if (!publicKey.getModulus()
+                .equals(privateKey.getModulus())) {
+
+            throw new IllegalStateException(
+                    "As chaves RSA não pertencem ao mesmo par."
+            );
+        }
+
+        return NimbusJwtEncoder
+                .withKeyPair(publicKey, privateKey)
+                .jwkPostProcessor(builder ->
+                        builder.keyID(jwkPublica.getKeyID())
                 )
                 .build();
-
-        JWKSet jwkSet = new JWKSet(rsaKey);
-
-        return new NimbusJwtEncoder(
-                new ImmutableJWKSet<>(jwkSet)
-        );
     }
 
-    // Validar o token JWT
+    // Configurar a validação dos tokens JWT
     @Bean
-    public JwtDecoder jwtDecoder(KeyPair keyPair) {
+    public JwtDecoder jwtDecoder(
+            RSAPublicKey publicKey,
+            TokenRevogadoValidator tokenRevogadoValidator) {
 
         NimbusJwtDecoder decoder = NimbusJwtDecoder
-                .withPublicKey(
-                        (RSAPublicKey) keyPair.getPublic()
-                )
+                .withPublicKey(publicKey)
                 .build();
 
         decoder.setJwtValidator(
-                JwtValidators.createDefaultWithIssuer(
-                        "api-identidade"
+                new DelegatingOAuth2TokenValidator<>(
+                        JwtValidators.createDefaultWithIssuer(issuer),
+                        tokenRevogadoValidator
                 )
         );
 
         return decoder;
+    }
+
+    // Construir a representação pública da chave RSA
+    @Bean
+    public RSAKey jwkPublica(RSAPublicKey publicKey)
+            throws JOSEException {
+
+        return new RSAKey.Builder(publicKey)
+                .keyUse(KeyUse.SIGNATURE)
+                .algorithm(JWSAlgorithm.RS256)
+                .keyIDFromThumbprint()
+                .build();
     }
 }

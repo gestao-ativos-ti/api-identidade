@@ -1,4 +1,3 @@
-
 package br.com.kyndryl.api_identidade.configurations;
 
 import br.com.kyndryl.api_identidade.security.UsuarioDetailsService;
@@ -30,13 +29,14 @@ import org.springframework.security.web.SecurityFilterChain;
 @EnableMethodSecurity
 public class SecurityConfiguration {
 
-    // Configurar o hash das senhas
+    // 1. Configurar o hash das senhas
     @Bean
     public PasswordEncoder passwordEncoder() {
+
         return new BCryptPasswordEncoder();
     }
 
-    // Configurar o provedor de autenticação
+    // 2. Configurar o provedor de autenticação
     @Bean
     public DaoAuthenticationProvider authenticationProvider(
             UsuarioDetailsService usuarioDetailsService,
@@ -50,7 +50,7 @@ public class SecurityConfiguration {
         return provider;
     }
 
-    // Configurar o gerenciador de autenticação
+    // 3. Configurar o gerenciador de autenticação
     @Bean
     public AuthenticationManager authenticationManager(
             DaoAuthenticationProvider authenticationProvider) {
@@ -58,7 +58,7 @@ public class SecurityConfiguration {
         return new ProviderManager(authenticationProvider);
     }
 
-    // Converter as autoridades presentes no JWT
+    // 4. Converter as autoridades presentes no JWT
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
 
@@ -78,7 +78,7 @@ public class SecurityConfiguration {
         return authenticationConverter;
     }
 
-    // Configurar as regras de segurança HTTP
+    // 5. Configurar as regras de segurança HTTP
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
@@ -86,6 +86,7 @@ public class SecurityConfiguration {
             throws Exception {
 
         http
+
                 .csrf(AbstractHttpConfigurer::disable)
 
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -100,20 +101,36 @@ public class SecurityConfiguration {
 
                 .authorizeHttpRequests(auth -> auth
 
+                        // Permitir login sem token
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/login"
                         ).permitAll()
 
+                        // Exigir token para realizar logout
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/auth/logout"
+                        ).authenticated()
+
+                        // Permitir consulta das chaves públicas
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/.well-known/jwks.json"
+                        ).permitAll()
+
+                        // Permitir acesso ao Swagger
                         .requestMatchers(
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",
                                 "/v3/api-docs/**"
                         ).permitAll()
 
+                        // Proteger todos os demais endpoints
                         .anyRequest().authenticated()
                 )
 
+                // Configurar autenticação baseada em JWT
                 .oauth2ResourceServer(oauth2 ->
                         oauth2.jwt(jwt ->
                                 jwt.jwtAuthenticationConverter(

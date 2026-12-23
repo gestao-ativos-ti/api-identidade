@@ -4,6 +4,7 @@ import br.com.kyndryl.api_identidade.dtos.PerfilResponse;
 import br.com.kyndryl.api_identidade.entities.Perfil;
 import br.com.kyndryl.api_identidade.entities.Permissao;
 import br.com.kyndryl.api_identidade.enums.TipoPerfil;
+import br.com.kyndryl.api_identidade.exceptions.RecursoNaoEncontradoException;
 import br.com.kyndryl.api_identidade.repositories.PerfilRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,16 +29,18 @@ public class PerfilService {
 
     public Perfil buscarPorId(UUID id){
         return perfilRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException(
-                   "Perfil não encontrado: " + id
-                ));
+                .orElseThrow(() ->
+                        new RecursoNaoEncontradoException(
+                                "Perfil não encontrado."
+                        ));
     }
 
     public Perfil buscarPorNome(TipoPerfil nome){
         return perfilRepository.findByNome(nome)
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Perfil não encontrado: " + nome
-                ));
+                .orElseThrow(() ->
+                        new RecursoNaoEncontradoException(
+                                "Perfil não encontrado."
+                        ));
     }
 
     @Transactional

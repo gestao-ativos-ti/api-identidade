@@ -3,6 +3,7 @@ package br.com.kyndryl.api_identidade.services;
 import br.com.kyndryl.api_identidade.dtos.PermissaoResponse;
 import br.com.kyndryl.api_identidade.entities.Permissao;
 import br.com.kyndryl.api_identidade.entities.Usuario;
+import br.com.kyndryl.api_identidade.exceptions.RecursoNaoEncontradoException;
 import br.com.kyndryl.api_identidade.repositories.PermissaoRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -24,16 +25,18 @@ public class PermissaoService {
     }
 
     public Permissao buscarPorId(UUID id){
-        return permissaoRepository.findById(id).orElseThrow(() -> new IllegalArgumentException(
-                "Permissão não encontrada: " + id
-        ));
+        return permissaoRepository.findById(id).orElseThrow(() ->
+                new RecursoNaoEncontradoException(
+                        "Permissão não encontrada."
+                ));
     }
 
     public Permissao buscarPorNome(String nome){
-        return permissaoRepository.findByNome(nome).
-                orElseThrow(() -> new IllegalArgumentException(
-                        "Permissão não encontrada: " + nome
-                ));
+        return permissaoRepository.findByNome(nome)
+                .orElseThrow(() ->
+                        new RecursoNaoEncontradoException(
+                                "Permissão não encontrada."
+                        ));
     }
 
     private PermissaoResponse converterResponse(Permissao permissao) {

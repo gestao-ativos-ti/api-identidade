@@ -32,3 +32,15 @@ build/
 ### VS Code ###
 .vscode/
 api-identidade-completo.txt
+
+# Chaves criptográficas
+*.pem
+*.key
+*.p12
+*.jks
+keys/
+
+# Variáveis de ambiente
+.env
+.env.*
+!.env.example
