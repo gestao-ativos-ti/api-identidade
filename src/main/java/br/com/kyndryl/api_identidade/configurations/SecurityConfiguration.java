@@ -1,6 +1,8 @@
 package br.com.kyndryl.api_identidade.configurations;
 
 import br.com.kyndryl.api_identidade.security.UsuarioDetailsService;
+import br.com.kyndryl.api_identidade.security.CustomAuthenticationEntryPoint;
+import br.com.kyndryl.api_identidade.security.CustomAccessDeniedHandler;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -40,7 +42,8 @@ public class SecurityConfiguration {
     @Bean
     public DaoAuthenticationProvider authenticationProvider(
             UsuarioDetailsService usuarioDetailsService,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder
+    ) {
 
         DaoAuthenticationProvider provider =
                 new DaoAuthenticationProvider(usuarioDetailsService);
@@ -53,7 +56,8 @@ public class SecurityConfiguration {
     // 3. Configurar o gerenciador de autenticação
     @Bean
     public AuthenticationManager authenticationManager(
-            DaoAuthenticationProvider authenticationProvider) {
+            DaoAuthenticationProvider authenticationProvider
+    ) {
 
         return new ProviderManager(authenticationProvider);
     }
@@ -66,6 +70,7 @@ public class SecurityConfiguration {
                 new JwtGrantedAuthoritiesConverter();
 
         authoritiesConverter.setAuthoritiesClaimName("authorities");
+
         authoritiesConverter.setAuthorityPrefix("");
 
         JwtAuthenticationConverter authenticationConverter =
@@ -82,23 +87,28 @@ public class SecurityConfiguration {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            JwtAuthenticationConverter jwtAuthenticationConverter)
-            throws Exception {
+            JwtAuthenticationConverter jwtAuthenticationConverter,
+            CustomAuthenticationEntryPoint authenticationEntryPoint,
+            CustomAccessDeniedHandler accessDeniedHandler
+    ) throws Exception {
 
         http
 
+                // Desabilitar mecanismos não utilizados
                 .csrf(AbstractHttpConfigurer::disable)
 
                 .formLogin(AbstractHttpConfigurer::disable)
 
                 .httpBasic(AbstractHttpConfigurer::disable)
 
+                // Não utilizar sessão HTTP para autenticação
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(
                                 SessionCreationPolicy.STATELESS
                         )
                 )
 
+                // Configurar as regras de acesso aos endpoints
                 .authorizeHttpRequests(auth -> auth
 
                         // Permitir login sem token
@@ -126,6 +136,7 @@ public class SecurityConfiguration {
                                 "/v3/api-docs/**"
                         ).permitAll()
 
+                        // Exigir autenticação para alterar senha
                         .requestMatchers(
                                 HttpMethod.PATCH,
                                 "/api/auth/alterar-senha"
@@ -135,13 +146,32 @@ public class SecurityConfiguration {
                         .anyRequest().authenticated()
                 )
 
-                // Configurar autenticação baseada em JWT
-                .oauth2ResourceServer(oauth2 ->
-                        oauth2.jwt(jwt ->
-                                jwt.jwtAuthenticationConverter(
-                                        jwtAuthenticationConverter
-                                )
+                // 6. Configurar o tratamento de exceções de segurança
+                .exceptionHandling(exception -> exception
+
+                        .authenticationEntryPoint(
+                                authenticationEntryPoint
                         )
+
+                        .accessDeniedHandler(
+                                accessDeniedHandler
+                        )
+                )
+
+                // 7. Configurar autenticação baseada em JWT
+                .oauth2ResourceServer(oauth2 -> oauth2
+
+                        .authenticationEntryPoint(
+                                authenticationEntryPoint
+                        )
+
+                        .accessDeniedHandler(
+                                accessDeniedHandler
+                        )
+
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(
+                                jwtAuthenticationConverter
+                        ))
                 );
 
         return http.build();

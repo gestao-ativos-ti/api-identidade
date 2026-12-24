@@ -32,3 +32,6 @@ app:
     expiration-seconds: 900
     private-key: "${JWT_PRIVATE_KEY:file:${user.home}/.gestao-ativos-ti/keys/private.pem}"
     public-key: "${JWT_PUBLIC_KEY:file:${user.home}/.gestao-ativos-ti/keys/public.pem}"
+
+    cleanup-interval-seconds: 3600
+    cleanup-initial-delay-seconds: 10

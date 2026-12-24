@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.Duration;
 
 @Service
 @RequiredArgsConstructor
@@ -19,7 +20,11 @@ public class TokenRevogadoService {
     private final TokenRevogadoRepository
             tokenRevogadoRepository;
 
-    // Revogar um token
+    // Margem de segurança após a expiração do JWT
+    private static final Duration MARGEM_SEGURANCA =
+            Duration.ofMinutes(2);
+
+    // 1. Revogar um token
     @Transactional
     public void revogar(Jwt jwt) {
 
@@ -34,9 +39,20 @@ public class TokenRevogadoService {
         tokenRevogadoRepository.save(tokenRevogado);
     }
 
-    // Verificar se o token foi revogado
+    // 2. Verificar se um token foi revogado
     public boolean estaRevogado(String jti) {
 
         return tokenRevogadoRepository.existsById(jti);
+    }
+
+    // 3. Excluir registros de tokens expirados
+    @Transactional
+    public int limparTokensExpirados() {
+
+        Instant limite = Instant.now()
+                .minus(MARGEM_SEGURANCA);
+
+        return tokenRevogadoRepository
+                .excluirTokensExpirados(limite);
     }
 }

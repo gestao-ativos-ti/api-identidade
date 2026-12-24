@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.security.authentication.AuthenticationServiceException;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -163,6 +165,36 @@ public class GlobalExceptionHandler {
         return construirResposta(
                 HttpStatus.CONFLICT,
                 "A operação viola uma restrição de integridade dos dados.",
+                request,
+                Map.of()
+        );
+    }
+    // Tratar conflitos de atualizações concorrentes
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> tratarConcorrencia(
+            OptimisticLockingFailureException exception,
+            HttpServletRequest request
+    ) {
+
+        return construirResposta(
+                HttpStatus.CONFLICT,
+                "O registro foi alterado por outra operação. "
+                        + "Atualize os dados e tente novamente.",
+                request,
+                Map.of()
+        );
+    }
+
+    // Tratar falhas internas durante a autenticação
+    @ExceptionHandler(AuthenticationServiceException.class)
+    public ResponseEntity<ApiError> tratarFalhaServicoAutenticacao(
+            AuthenticationServiceException exception,
+            HttpServletRequest request
+    ) {
+
+        return construirResposta(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "Não foi possível concluir a autenticação.",
                 request,
                 Map.of()
         );
