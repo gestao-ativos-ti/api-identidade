@@ -22,6 +22,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import br.com.kyndryl.api_identidade.dtos.AlterarSenhaRequest;
+import br.com.kyndryl.api_identidade.services.UsuarioService;
+
+import org.springframework.web.bind.annotation.PatchMapping;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -34,6 +38,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final TokenRevogadoService tokenRevogadoService;
+    private final UsuarioService usuarioService;
 
     // 1. Autenticar usuário
     @PostMapping("/login")
@@ -61,6 +66,20 @@ public class AuthController {
     ) {
 
         tokenRevogadoService.revogar(jwt);
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @PatchMapping("/alterar-senha")
+    @Operation(
+            summary = "Alterar senha",
+            description = "Altera a senha do usuário autenticado "
+                    + "e invalida suas sessões anteriores"
+    )
+    public ResponseEntity<Void> alterarSenha(
+            @RequestBody @Valid AlterarSenhaRequest request) {
+
+        usuarioService.alterarMinhaSenha(request);
 
         return ResponseEntity.noContent().build();
     }

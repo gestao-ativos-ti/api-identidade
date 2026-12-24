@@ -23,6 +23,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import br.com.kyndryl.api_identidade.security.TokenRevogadoValidator;
 
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import br.com.kyndryl.api_identidade.security.SessaoValidator;
 
 @Configuration
 public class JwtConfiguration {
@@ -87,7 +88,8 @@ public class JwtConfiguration {
     @Bean
     public JwtDecoder jwtDecoder(
             RSAPublicKey publicKey,
-            TokenRevogadoValidator tokenRevogadoValidator) {
+            TokenRevogadoValidator tokenRevogadoValidator,
+            SessaoValidator sessaoValidator) {
 
         NimbusJwtDecoder decoder = NimbusJwtDecoder
                 .withPublicKey(publicKey)
@@ -96,7 +98,8 @@ public class JwtConfiguration {
         decoder.setJwtValidator(
                 new DelegatingOAuth2TokenValidator<>(
                         JwtValidators.createDefaultWithIssuer(issuer),
-                        tokenRevogadoValidator
+                        tokenRevogadoValidator,
+                        sessaoValidator
                 )
         );
 

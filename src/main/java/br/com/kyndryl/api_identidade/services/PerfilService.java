@@ -1,14 +1,24 @@
 package br.com.kyndryl.api_identidade.services;
 
 import br.com.kyndryl.api_identidade.dtos.PerfilResponse;
+
 import br.com.kyndryl.api_identidade.entities.Perfil;
 import br.com.kyndryl.api_identidade.entities.Permissao;
+import br.com.kyndryl.api_identidade.entities.Usuario;
+
 import br.com.kyndryl.api_identidade.enums.TipoPerfil;
+
 import br.com.kyndryl.api_identidade.exceptions.RecursoNaoEncontradoException;
+
 import br.com.kyndryl.api_identidade.repositories.PerfilRepository;
+import br.com.kyndryl.api_identidade.repositories.UsuarioRepository;
+
 import lombok.RequiredArgsConstructor;
+
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -22,80 +32,136 @@ public class PerfilService {
 
     private final PerfilRepository perfilRepository;
     private final PermissaoService permissaoService;
+    private final UsuarioRepository usuarioRepository;
 
-    public List<Perfil> listarTodos(){
+    // 1. Listar todos os perfis
+    public List<Perfil> listarTodos() {
+
         return perfilRepository.findAll();
     }
 
-    public Perfil buscarPorId(UUID id){
+    // 2. Buscar perfil pelo ID
+    public Perfil buscarPorId(UUID id) {
+
         return perfilRepository.findById(id)
                 .orElseThrow(() ->
                         new RecursoNaoEncontradoException(
                                 "Perfil não encontrado."
-                        ));
+                        )
+                );
     }
 
-    public Perfil buscarPorNome(TipoPerfil nome){
+    // 3. Buscar perfil pelo nome
+    public Perfil buscarPorNome(TipoPerfil nome) {
+
         return perfilRepository.findByNome(nome)
                 .orElseThrow(() ->
                         new RecursoNaoEncontradoException(
                                 "Perfil não encontrado."
-                        ));
+                        )
+                );
     }
 
+    // 4. Buscar perfil pelo ID para alteração
+    private Perfil buscarPorIdParaAtualizacao(UUID id) {
+
+        return perfilRepository
+                .buscarPorIdParaAtualizacao(id)
+                .orElseThrow(() ->
+                        new RecursoNaoEncontradoException(
+                                "Perfil não encontrado."
+                        )
+                );
+    }
+
+    // 5. Buscar perfil pelo nome para associação
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Perfil buscarPorNomeParaAtualizacao(TipoPerfil nome) {
+
+        return perfilRepository
+                .buscarPorNomeParaAtualizacao(nome)
+                .orElseThrow(() ->
+                        new RecursoNaoEncontradoException(
+                                "Perfil não encontrado."
+                        )
+                );
+    }
+
+    // 6. Atribuir permissão ao perfil
     @Transactional
     @PreAuthorize("hasRole('MASTER')")
     public void atribuirPermissao(
-            UUID perfilId, UUID permissaoId){
+            UUID perfilId,
+            UUID permissaoId) {
 
-        Perfil perfil = buscarPorId(perfilId);
+        Perfil perfil =
+                buscarPorIdParaAtualizacao(perfilId);
 
-        Permissao permissao = permissaoService.buscarPorId(permissaoId);
+        Permissao permissao =
+                permissaoService.buscarPorId(permissaoId);
 
-        perfil.getPermissoes().add(permissao);
+        // Verificar se o perfil já possui a permissão
+        boolean possuiPermissao = perfil.getPermissoes()
+                .stream()
+                .anyMatch(p ->
+                        p.getId().equals(permissaoId)
+                );
 
-        perfilRepository.save(perfil);
+        // Alterar somente se a permissão ainda não existir
+        if (!possuiPermissao) {
+
+            perfil.getPermissoes().add(permissao);
+
+            perfilRepository.save(perfil);
+
+            // Invalidar sessões dos usuários afetados
+            invalidarSessoesDoPerfil(perfil);
+        }
     }
 
+    // 7. Remover permissão do perfil
     @Transactional
     @PreAuthorize("hasRole('MASTER')")
-    /*
-    A anotação @PreAuthorize("hasRole('MASTER')") restringirá a alteração das permissões ao perfil Master, assim que habilitarmos a segurança em nível de método com @EnableMethodSecurity.
-     */
     public void removerPermissao(
-            UUID perfilId, UUID permissaoId
-    ) {
+            UUID perfilId,
+            UUID permissaoId) {
 
-        Perfil perfil = buscarPorId(perfilId);
+        Perfil perfil =
+                buscarPorIdParaAtualizacao(perfilId);
 
-        perfil.getPermissoes().removeIf(
-                permissao -> permissao.getId()
-                        .equals(permissaoId)
-        );
+        // Verificar se ocorreu uma remoção efetiva
+        boolean permissaoRemovida =
+                perfil.getPermissoes().removeIf(
+                        permissao -> permissao.getId()
+                                .equals(permissaoId)
+                );
 
-        perfilRepository.save(perfil);
+        // Persistir somente se houve alteração
+        if (permissaoRemovida) {
+
+            perfilRepository.save(perfil);
+
+            // Invalidar sessões dos usuários afetados
+            invalidarSessoesDoPerfil(perfil);
+        }
     }
 
+    // 8. Invalidar sessões dos usuários associados ao perfil
+    private void invalidarSessoesDoPerfil(Perfil perfil) {
 
-    private PerfilResponse converterResponse(Perfil perfil) {
+        List<Usuario> usuarios = usuarioRepository
+                .buscarUsuariosPorPerfil(perfil.getId());
 
-        return new PerfilResponse(
+        for (Usuario usuario : usuarios) {
 
-                perfil.getId(),
+            usuario.invalidarSessoes();
+        }
 
-                perfil.getNome(),
-
-                perfil.getDescricao(),
-
-                perfil.getPermissoes()
-                        .stream()
-                        .map(Permissao::getNome)
-                        .collect(Collectors.toSet())
-        );
+        usuarioRepository.saveAll(usuarios);
     }
 
-
-    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MASTER')")
+    // 9. Listar perfis no formato DTO
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR','MASTER')")
     public List<PerfilResponse> listarRespostas() {
 
         return listarTodos()
@@ -104,8 +170,8 @@ public class PerfilService {
                 .toList();
     }
 
-
-    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MASTER')")
+    // 10. Buscar resposta pelo ID
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR','MASTER')")
     public PerfilResponse buscarRespostaPorId(UUID id) {
 
         Perfil perfil = buscarPorId(id);
@@ -113,15 +179,27 @@ public class PerfilService {
         return converterResponse(perfil);
     }
 
-
-    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MASTER')")
-    public PerfilResponse buscarRespostaPorNome(TipoPerfil nome) {
+    // 11. Buscar resposta pelo nome
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR','MASTER')")
+    public PerfilResponse buscarRespostaPorNome(
+            TipoPerfil nome) {
 
         Perfil perfil = buscarPorNome(nome);
 
         return converterResponse(perfil);
     }
 
+    // 12. Converter Entity para DTO
+    private PerfilResponse converterResponse(Perfil perfil) {
 
-
+        return new PerfilResponse(
+                perfil.getId(),
+                perfil.getNome(),
+                perfil.getDescricao(),
+                perfil.getPermissoes()
+                        .stream()
+                        .map(Permissao::getNome)
+                        .collect(Collectors.toSet())
+        );
+    }
 }

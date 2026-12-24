@@ -126,6 +126,11 @@ public class SecurityConfiguration {
                                 "/v3/api-docs/**"
                         ).permitAll()
 
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/auth/alterar-senha"
+                        ).authenticated()
+
                         // Proteger todos os demais endpoints
                         .anyRequest().authenticated()
                 )

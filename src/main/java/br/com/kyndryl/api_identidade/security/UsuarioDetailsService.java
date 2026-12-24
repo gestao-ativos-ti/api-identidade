@@ -1,4 +1,3 @@
-
 package br.com.kyndryl.api_identidade.security;
 
 import br.com.kyndryl.api_identidade.entities.Usuario;
@@ -10,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -32,17 +30,17 @@ public class UsuarioDetailsService implements UserDetailsService {
     public UserDetails loadUserByUsername(String login)
             throws UsernameNotFoundException {
 
-        // Buscar usuário pelo login
+        // 1. Buscar usuário pelo login
         Usuario usuario = usuarioRepository
                 .findByLogin(login)
                 .orElseThrow(() -> new UsernameNotFoundException(
                         "Usuário não encontrado."
                 ));
 
-        // Criar conjunto de autoridades
+        // 2. Criar conjunto de autoridades
         Set<GrantedAuthority> authorities = new HashSet<>();
 
-        // Recuperar os perfis do usuário
+        // 3. Recuperar os perfis do usuário
         for (Perfil perfil : usuario.getPerfis()) {
 
             authorities.add(
@@ -51,7 +49,7 @@ public class UsuarioDetailsService implements UserDetailsService {
                     )
             );
 
-            // Recuperar as permissões de cada perfil
+            // 4. Recuperar as permissões de cada perfil
             for (Permissao permissao : perfil.getPermissoes()) {
 
                 authorities.add(
@@ -62,12 +60,14 @@ public class UsuarioDetailsService implements UserDetailsService {
             }
         }
 
-        // Retornar usuário para o Spring Security
-        return User.builder()
-                .username(usuario.getLogin())
-                .password(usuario.getSenhaHash())
-                .authorities(authorities)
-                .disabled(!Boolean.TRUE.equals(usuario.getAtivo()))
-                .build();
+        // 5. Retornar o usuário personalizado
+        return new UsuarioDetails(
+                usuario.getId(),
+                usuario.getLogin(),
+                usuario.getSenhaHash(),
+                Boolean.TRUE.equals(usuario.getAtivo()),
+                usuario.getVersaoSessao(),
+                authorities
+        );
     }
 }

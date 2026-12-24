@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "usuarios")
@@ -43,6 +44,9 @@ public class Usuario {
     @Column(name = "data_atualizacao")
     private Instant dataAtualizacao;
 
+    @Column(name = "versao_sessao", nullable = false)
+    private Long versaoSessao = 0L;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
             name = "usuarios_perfis",
@@ -61,4 +65,15 @@ public class Usuario {
     public void preUpdate() {
         dataAtualizacao = Instant.now();
     }
+
+    // Invalidar todos os tokens anteriores do usuário
+    public void invalidarSessoes() {
+
+        this.versaoSessao++;
+    }
+
+    @Version
+    @Column(name = "versao_registro", nullable = false)
+    private Long versaoRegistro;
+
 }
