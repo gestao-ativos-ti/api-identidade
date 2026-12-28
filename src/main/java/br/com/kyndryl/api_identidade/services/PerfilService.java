@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import br.com.kyndryl.api_identidade.enums.TipoEventoAuditoria;
 
 @Service
 @RequiredArgsConstructor
@@ -33,6 +34,7 @@ public class PerfilService {
     private final PerfilRepository perfilRepository;
     private final PermissaoService permissaoService;
     private final UsuarioRepository usuarioRepository;
+    private final AuditoriaService auditoriaService;
 
     // 1. Listar todos os perfis
     public List<Perfil> listarTodos() {
@@ -88,15 +90,18 @@ public class PerfilService {
     }
 
     // 6. Atribuir permissão ao perfil
+    // 6. Atribuir permissão ao perfil
     @Transactional
     @PreAuthorize("hasRole('MASTER')")
     public void atribuirPermissao(
             UUID perfilId,
             UUID permissaoId) {
 
+        // Recuperar o perfil com bloqueio pessimista
         Perfil perfil =
                 buscarPorIdParaAtualizacao(perfilId);
 
+        // Recuperar a permissão
         Permissao permissao =
                 permissaoService.buscarPorId(permissaoId);
 
@@ -110,15 +115,31 @@ public class PerfilService {
         // Alterar somente se a permissão ainda não existir
         if (!possuiPermissao) {
 
+            // Associar permissão ao perfil
             perfil.getPermissoes().add(permissao);
 
+            // Persistir a alteração
             perfilRepository.save(perfil);
 
             // Invalidar sessões dos usuários afetados
-            invalidarSessoesDoPerfil(perfil);
+            int usuariosAfetados =
+                    invalidarSessoesDoPerfil(perfil);
+
+            // Registrar a operação na auditoria
+            auditoriaService.registrarOperacao(
+                    TipoEventoAuditoria.ATRIBUICAO_PERMISSAO,
+                    "PERFIL",
+                    perfil.getId(),
+                    "Permissão " + permissao.getNome()
+                            + " atribuída ao perfil "
+                            + perfil.getNome().name()
+                            + ". Usuários afetados: "
+                            + usuariosAfetados + "."
+            );
         }
     }
 
+    // 7. Remover permissão do perfil
     // 7. Remover permissão do perfil
     @Transactional
     @PreAuthorize("hasRole('MASTER')")
@@ -126,38 +147,71 @@ public class PerfilService {
             UUID perfilId,
             UUID permissaoId) {
 
+        // Recuperar o perfil com bloqueio pessimista
         Perfil perfil =
                 buscarPorIdParaAtualizacao(perfilId);
 
-        // Verificar se ocorreu uma remoção efetiva
+        // Recuperar a permissão associada
+        Permissao permissao = perfil.getPermissoes()
+                .stream()
+                .filter(p ->
+                        p.getId().equals(permissaoId)
+                )
+                .findFirst()
+                .orElse(null);
+
+        // Evitar alterações e auditorias desnecessárias
+        if (permissao == null) {
+            return;
+        }
+
+        // Remover a permissão
         boolean permissaoRemovida =
                 perfil.getPermissoes().removeIf(
-                        permissao -> permissao.getId()
-                                .equals(permissaoId)
+                        p -> p.getId().equals(permissaoId)
                 );
 
-        // Persistir somente se houve alteração
         if (permissaoRemovida) {
 
+            // Persistir a alteração
             perfilRepository.save(perfil);
 
             // Invalidar sessões dos usuários afetados
-            invalidarSessoesDoPerfil(perfil);
+            int usuariosAfetados =
+                    invalidarSessoesDoPerfil(perfil);
+
+            // Registrar a operação na auditoria
+            auditoriaService.registrarOperacao(
+                    TipoEventoAuditoria.REMOCAO_PERMISSAO,
+                    "PERFIL",
+                    perfil.getId(),
+                    "Permissão " + permissao.getNome()
+                            + " removida do perfil "
+                            + perfil.getNome().name()
+                            + ". Usuários afetados: "
+                            + usuariosAfetados + "."
+            );
         }
     }
 
     // 8. Invalidar sessões dos usuários associados ao perfil
-    private void invalidarSessoesDoPerfil(Perfil perfil) {
+    private int invalidarSessoesDoPerfil(Perfil perfil) {
 
+        // Recuperar usuários associados ao perfil
         List<Usuario> usuarios = usuarioRepository
                 .buscarUsuariosPorPerfil(perfil.getId());
 
+        // Invalidar as sessões de cada usuário
         for (Usuario usuario : usuarios) {
 
             usuario.invalidarSessoes();
         }
 
+        // Persistir as alterações
         usuarioRepository.saveAll(usuarios);
+
+        // Retornar a quantidade de usuários afetados
+        return usuarios.size();
     }
 
     // 9. Listar perfis no formato DTO

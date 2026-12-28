@@ -24,6 +24,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import br.com.kyndryl.api_identidade.enums.TipoEventoAuditoria;
 
 import java.util.List;
 import java.util.Set;
@@ -44,6 +45,7 @@ public class UsuarioService {
     private final UsuarioRepository usuarioRepository;
     private final PerfilService perfilService;
     private final PasswordEncoder passwordEncoder;
+    private final AuditoriaService auditoriaService;
 
     // 1. Cadastrar usuário
     @Transactional
@@ -74,14 +76,25 @@ public class UsuarioService {
 
         Set<Perfil> perfis = request.perfis()
                 .stream()
-                .map(perfilService::buscarPorNome)
+                .sorted()
+                .map(perfilService::buscarPorNomeParaAtualizacao)
                 .collect(Collectors.toSet());
 
         usuario.setPerfis(perfis);
 
-        return converterResponse(
-                usuarioRepository.save(usuario)
+        // Persistir o novo usuário
+        Usuario usuarioSalvo = usuarioRepository.save(usuario);
+
+// Registrar o cadastro na auditoria
+        auditoriaService.registrarOperacao(
+                TipoEventoAuditoria.CADASTRO_USUARIO,
+                "USUARIO",
+                usuarioSalvo.getId(),
+                "Novo usuário cadastrado."
         );
+
+// Retornar os dados do usuário cadastrado
+        return converterResponse(usuarioSalvo);
     }
 
     // 2. Listar todos os usuários
@@ -125,6 +138,7 @@ public class UsuarioService {
 
         Usuario usuario = buscarEntidade(id);
 
+        // Impedir alterações indevidas em usuários MASTER
         if (possuiPerfilMaster(usuario)
                 && !usuarioAutenticadoEhMaster()) {
 
@@ -133,15 +147,42 @@ public class UsuarioService {
             );
         }
 
+        // Verificar se houve alteração nos dados cadastrais
+        boolean houveAlteracao =
+                !Objects.equals(usuario.getNome(), request.nome())
+                        || !Objects.equals(
+                        usuario.getMatricula(),
+                        request.matricula()
+                )
+                        || !Objects.equals(
+                        usuario.getEmail(),
+                        request.email()
+                );
+
+        // Evitar atualizações desnecessárias
+        if (!houveAlteracao) {
+            return converterResponse(usuario);
+        }
+
+        // Atualizar informações cadastrais
         usuario.setNome(request.nome());
         usuario.setMatricula(request.matricula());
         usuario.setEmail(request.email());
 
-        // Alterações cadastrais não invalidam sessões
+        // Persistir as alterações
+        Usuario usuarioAtualizado =
+                usuarioRepository.save(usuario);
 
-        return converterResponse(
-                usuarioRepository.save(usuario)
+        // Registrar a atualização na auditoria
+        auditoriaService.registrarOperacao(
+                TipoEventoAuditoria.ATUALIZACAO_USUARIO,
+                "USUARIO",
+                usuarioAtualizado.getId(),
+                "Dados cadastrais do usuário atualizados."
         );
+
+        // Alterações cadastrais não invalidam sessões
+        return converterResponse(usuarioAtualizado);
     }
 
     // 6. Ativar usuário
@@ -149,16 +190,28 @@ public class UsuarioService {
     @PreAuthorize("hasRole('MASTER')")
     public UsuarioResponse ativar(UUID id) {
 
+        // Buscar o usuário
         Usuario usuario = buscarEntidade(id);
 
+        // Verificar se o usuário está desativado
         if (!Boolean.TRUE.equals(usuario.getAtivo())) {
 
+            // Ativar o usuário
             usuario.setAtivo(true);
 
-            // Invalidar todos os tokens anteriores
+            // Invalidar sessões anteriores
             usuario.invalidarSessoes();
 
+            // Persistir as alterações
             usuarioRepository.save(usuario);
+
+            // Registrar a ativação na auditoria
+            auditoriaService.registrarOperacao(
+                    TipoEventoAuditoria.ATIVACAO_USUARIO,
+                    "USUARIO",
+                    usuario.getId(),
+                    "Usuário ativado com sucesso."
+            );
         }
 
         return converterResponse(usuario);
@@ -169,8 +222,10 @@ public class UsuarioService {
     @PreAuthorize("hasRole('MASTER')")
     public UsuarioResponse desativar(UUID id) {
 
+        // Buscar o usuário
         Usuario usuario = buscarEntidade(id);
 
+        // Impedir a desativação de usuários MASTER
         if (possuiPerfilMaster(usuario)) {
 
             throw new RegraNegocioException(
@@ -178,14 +233,25 @@ public class UsuarioService {
             );
         }
 
+        // Verificar se o usuário está ativo
         if (Boolean.TRUE.equals(usuario.getAtivo())) {
 
+            // Desativar o usuário
             usuario.setAtivo(false);
 
-            // Invalidar todos os tokens anteriores
+            // Invalidar todas as sessões anteriores
             usuario.invalidarSessoes();
 
+            // Persistir as alterações
             usuarioRepository.save(usuario);
+
+            // Registrar a desativação na auditoria
+            auditoriaService.registrarOperacao(
+                    TipoEventoAuditoria.DESATIVACAO_USUARIO,
+                    "USUARIO",
+                    usuario.getId(),
+                    "Usuário desativado com sucesso."
+            );
         }
 
         return converterResponse(usuario);
@@ -198,9 +264,10 @@ public class UsuarioService {
             UUID usuarioId,
             TipoPerfil tipoPerfil) {
 
-        Usuario usuario = buscarEntidade(usuarioId);
+        Perfil perfil =
+                perfilService.buscarPorNomeParaAtualizacao(tipoPerfil);
 
-        Perfil perfil = perfilService.buscarPorNome(tipoPerfil);
+        Usuario usuario = buscarEntidade(usuarioId);
 
         boolean possuiPerfil = usuario.getPerfis()
                 .stream()
@@ -208,12 +275,23 @@ public class UsuarioService {
 
         if (!possuiPerfil) {
 
+            // Atribuir o novo perfil
             usuario.getPerfis().add(perfil);
 
-            // Invalidar tokens com os perfis anteriores
+            // Invalidar as sessões anteriores
             usuario.invalidarSessoes();
 
+            // Persistir as alterações
             usuarioRepository.save(usuario);
+
+            // Registrar a atribuição na auditoria
+            auditoriaService.registrarOperacao(
+                    TipoEventoAuditoria.ATRIBUICAO_PERFIL,
+                    "USUARIO",
+                    usuario.getId(),
+                    "Perfil " + tipoPerfil.name()
+                            + " atribuído ao usuário."
+            );
         }
 
         return converterResponse(usuario);
@@ -226,8 +304,11 @@ public class UsuarioService {
             UUID usuarioId,
             TipoPerfil tipoPerfil) {
 
+        perfilService.buscarPorNomeParaAtualizacao(tipoPerfil);
+
         Usuario usuario = buscarEntidade(usuarioId);
 
+        // Verificar se o usuário possui o perfil
         boolean possuiPerfil = usuario.getPerfis()
                 .stream()
                 .anyMatch(perfil ->
@@ -241,6 +322,7 @@ public class UsuarioService {
             );
         }
 
+        // Impedir a remoção do perfil MASTER
         if (tipoPerfil == TipoPerfil.MASTER) {
 
             throw new RegraNegocioException(
@@ -248,6 +330,7 @@ public class UsuarioService {
             );
         }
 
+        // Garantir pelo menos um perfil
         if (usuario.getPerfis().size() <= 1) {
 
             throw new RegraNegocioException(
@@ -255,16 +338,30 @@ public class UsuarioService {
             );
         }
 
-        usuario.getPerfis().removeIf(
+        // Remover o perfil informado
+        boolean removido = usuario.getPerfis().removeIf(
                 perfil -> perfil.getNome() == tipoPerfil
         );
 
-        // Invalidar tokens que possuem as autoridades antigas
-        usuario.invalidarSessoes();
+        if (removido) {
 
-        return converterResponse(
-                usuarioRepository.save(usuario)
-        );
+            // Invalidar tokens com autoridades antigas
+            usuario.invalidarSessoes();
+
+            // Persistir as alterações
+            usuarioRepository.save(usuario);
+
+            // Registrar a remoção na auditoria
+            auditoriaService.registrarOperacao(
+                    TipoEventoAuditoria.REMOCAO_PERFIL,
+                    "USUARIO",
+                    usuario.getId(),
+                    "Perfil " + tipoPerfil.name()
+                            + " removido do usuário."
+            );
+        }
+
+        return converterResponse(usuario);
     }
 
     // 10. Buscar entidade internamente
@@ -305,8 +402,20 @@ public class UsuarioService {
     }
 
     // 13. Impedir atribuição indevida de privilégios
-    private void validarAtribuicaoPerfis(Set<TipoPerfil> perfis) {
+    private void validarAtribuicaoPerfis(
+            Set<TipoPerfil> perfis) {
 
+        // Impedir usuários sem perfil válido
+        if (perfis == null
+                || perfis.isEmpty()
+                || perfis.stream().anyMatch(Objects::isNull)) {
+
+            throw new RegraNegocioException(
+                    "O usuário deve possuir pelo menos um perfil válido."
+            );
+        }
+
+        // Impedir atribuição indevida de privilégios
         if (!usuarioAutenticadoEhMaster()
                 && (perfis.contains(TipoPerfil.MASTER)
                 || perfis.contains(TipoPerfil.ADMINISTRADOR))) {
@@ -455,6 +564,13 @@ public class UsuarioService {
 
         // 14. Persistir a alteração
         usuarioRepository.save(usuario);
+        // 15. Registrar a alteração de senha na auditoria
+        auditoriaService.registrarOperacao(
+                TipoEventoAuditoria.ALTERACAO_SENHA,
+                "USUARIO",
+                usuario.getId(),
+                "Senha alterada pelo próprio usuário."
+        );
     }
 
 
