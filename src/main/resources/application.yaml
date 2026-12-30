@@ -35,3 +35,8 @@ app:
 
     cleanup-interval-seconds: 3600
     cleanup-initial-delay-seconds: 10
+
+  login:
+    max-tentativas: 5
+    janela-observacao: 15m
+    duracao-bloqueio: 15m

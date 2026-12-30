@@ -25,6 +25,8 @@ public class CustomAuthenticationEntryPoint
 
     private final SecurityErrorWriter securityErrorWriter;
 
+    private final AuditoriaSeguranca auditoriaSeguranca;
+
     private final BearerTokenAuthenticationEntryPoint delegate =
             new BearerTokenAuthenticationEntryPoint();
 
@@ -70,6 +72,16 @@ public class CustomAuthenticationEntryPoint
         HttpStatus status = HttpStatus.valueOf(
                 response.getStatus()
         );
+
+        // Registrar tokens rejeitados pelo Spring Security
+        if (status == HttpStatus.UNAUTHORIZED
+                && authException instanceof OAuth2AuthenticationException oauth
+                && "invalid_token".equals(
+                oauth.getError().getErrorCode()
+        )) {
+
+            auditoriaSeguranca.registrarTokenRejeitado(request);
+        }
 
         String mensagem = status == HttpStatus.BAD_REQUEST
                 ? "Requisição de autenticação inválida."

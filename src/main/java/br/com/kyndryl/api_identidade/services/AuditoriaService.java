@@ -39,9 +39,7 @@ public class AuditoriaService {
 
         Jwt jwt = recuperarJwt();
 
-        UUID usuarioId = UUID.fromString(
-                jwt.getClaimAsString("usuario_id")
-        );
+        UUID usuarioId = recuperarUsuarioId(jwt);
 
         String usuarioLogin = jwt.getSubject();
 
@@ -173,4 +171,110 @@ public class AuditoriaService {
 
         eventoAuditoriaRepository.save(evento);
     }
+
+    // 7. Registrar tentativa de utilização de token rejeitado
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void registrarTokenRejeitado(
+            String metodoHttp,
+            String recurso
+    ) {
+
+        persistirEvento(
+                TipoEventoAuditoria.TOKEN_REJEITADO,
+                ResultadoAuditoria.FALHA,
+                null,
+                null,
+                null,
+                "ENDPOINT",
+                null,
+                "Token rejeitado ao acessar: "
+                        + metodoHttp + " " + recurso
+        );
+    }
+
+    // 8. Registrar tentativa de acesso sem autorização
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void registrarAcessoNegado(
+            UUID usuarioId,
+            String usuarioLogin,
+            String metodoHttp,
+            String recurso
+    ) {
+
+        persistirEvento(
+                TipoEventoAuditoria.ACESSO_NEGADO,
+                ResultadoAuditoria.NEGADO,
+                usuarioId,
+                usuarioLogin,
+                null,
+                "ENDPOINT",
+                null,
+                "Acesso negado ao recurso: "
+                        + metodoHttp + " " + recurso
+        );
+    }
+
+    // 9. Recuperar o UUID do usuário autenticado
+    private UUID recuperarUsuarioId(Jwt jwt) {
+
+        String usuarioId = jwt.getClaimAsString("usuario_id");
+
+        if (usuarioId == null || usuarioId.isBlank()) {
+
+            throw new AccessDeniedException(
+                    "Identificador do usuário não encontrado no token."
+            );
+        }
+
+        try {
+
+            return UUID.fromString(usuarioId);
+
+        } catch (IllegalArgumentException exception) {
+
+            throw new AccessDeniedException(
+                    "Identificador do usuário inválido."
+            );
+        }
+    }
+
+    // Registrar bloqueio temporário da conta
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void registrarBloqueioTemporario(
+            String loginInformado
+    ) {
+
+        persistirEvento(
+                TipoEventoAuditoria.BLOQUEIO_TEMPORARIO,
+                ResultadoAuditoria.SUCESSO,
+                null,
+                null,
+                sanitizarLogin(loginInformado),
+                "AUTENTICACAO",
+                null,
+                "Bloqueio temporário aplicado por excesso "
+                        + "de tentativas de autenticação."
+        );
+    }
+
+    // Registrar tentativa de login em conta bloqueada
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void registrarTentativaLoginBloqueado(
+            String loginInformado
+    ) {
+
+        persistirEvento(
+                TipoEventoAuditoria.TENTATIVA_LOGIN_BLOQUEADO,
+                ResultadoAuditoria.NEGADO,
+                null,
+                null,
+                sanitizarLogin(loginInformado),
+                "AUTENTICACAO",
+                null,
+                "Tentativa de autenticação durante "
+                        + "bloqueio temporário."
+        );
+    }
+
+
 }

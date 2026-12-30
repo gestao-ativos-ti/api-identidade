@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
+
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.web.access.AccessDeniedHandler;
 
@@ -22,6 +23,8 @@ public class CustomAccessDeniedHandler
 
     private final SecurityErrorWriter securityErrorWriter;
 
+    private final AuditoriaSeguranca auditoriaSeguranca;
+
     private final BearerTokenAccessDeniedHandler delegate =
             new BearerTokenAccessDeniedHandler();
 
@@ -32,12 +35,17 @@ public class CustomAccessDeniedHandler
             AccessDeniedException accessDeniedException
     ) throws IOException {
 
+        // Registrar tentativa de acesso sem autorização
+        auditoriaSeguranca.registrarAcessoNegado(request);
+
+        // Preservar o comportamento padrão do Spring Security
         delegate.handle(
                 request,
                 response,
                 accessDeniedException
         );
 
+        // Retornar a resposta JSON personalizada
         securityErrorWriter.escrever(
                 request,
                 response,

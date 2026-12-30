@@ -25,6 +25,8 @@ public enum TipoEventoAuditoria {
     // Segurança
     TOKEN_REJEITADO,
     ACESSO_NEGADO,
+    BLOQUEIO_TEMPORARIO,
+    TENTATIVA_LOGIN_BLOQUEADO,
 
     // Auditoria
     CONSULTA_AUDITORIA

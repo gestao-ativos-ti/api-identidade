@@ -15,15 +15,19 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.security.authentication.AuthenticationServiceException;
+import br.com.kyndryl.api_identidade.security.AuditoriaSeguranca;
+import lombok.RequiredArgsConstructor;
 
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class GlobalExceptionHandler {
 
 
+    private final AuditoriaSeguranca auditoriaSeguranca;
     private ResponseEntity<ApiError> construirResposta(
             HttpStatus status,
             String mensagem,
@@ -122,6 +126,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> tratarAcessoNegado(
             AccessDeniedException exception,
             HttpServletRequest request) {
+
+        auditoriaSeguranca.registrarAcessoNegado(request);
 
         return construirResposta(
                 HttpStatus.FORBIDDEN,
